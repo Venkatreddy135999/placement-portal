@@ -1,0 +1,71 @@
+# docker/docker-compose.yml
+version: '3.8'
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: placement-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: placement_portal
+      MYSQL_USER: placement_user
+      MYSQL_PASSWORD: placement_pass
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ../placement-portal/src/main/resources/db/migration.sql:/docker-entrypoint-initdb.d/01-init.sql
+    networks:
+      - placement-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-prootpassword"]
+      timeout: 20s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: placement-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - placement-network
+
+  backend:
+    build:
+      context: ../placement-portal
+      dockerfile: ../docker/Dockerfile.backend
+    container_name: placement-backend
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/placement_portal
+      SPRING_DATASOURCE_USERNAME: placement_user
+      SPRING_DATASOURCE_PASSWORD: placement_pass
+      JWT_SECRET: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
+    ports:
+      - "8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - placement-network
+
+  frontend:
+    build:
+      context: ../placement-portal/src/main/resources/templates/frontend
+      dockerfile: ../../docker/Dockerfile.frontend
+    container_name: placement-frontend
+    ports:
+      - "3000:80"
+    environment:
+      REACT_APP_API_URL: http://localhost:8080/api
+    depends_on:
+      - backend
+    networks:
+      - placement-network
+
+volumes:
+  mysql-data:
+
+networks:
+  placement-network:
+    driver: bridge
